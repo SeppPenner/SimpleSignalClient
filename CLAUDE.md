@@ -8,10 +8,11 @@ upstream Signal references.
 
 One solution `src/SimpleSignalClient.sln`:
 
-- `src/SimpleSignalClient/SimpleSignalClient.csproj`, `TargetFrameworks` `net6.0;net8.0`,
+- `src/SimpleSignalClient/SimpleSignalClient.csproj`, `TargetFrameworks` `net10.0;net11.0`,
   `GeneratePackageOnBuild` on.
-- `SignalClient.cs`: the `SignalClient` class, the public entry point. `GlobalUsings.cs` holds the
-  usings.
+- `SignalClient.cs`: the `SignalClient` class, the public entry point. It builds a
+  `SignalServiceConfiguration` and an in-memory `SignalProtocolStore` and sends a text message
+  through `SignalServiceMessageSender`. `GlobalUsings.cs` holds the usings.
 - `src/Directory.Build.props`: sets `GenerateDocumentationFile`.
 
 There are no tests in the repository.
@@ -36,8 +37,14 @@ dotnet build src/SimpleSignalClient.sln -c Release
 
 - **The sample phone number, user name and keys in `SignalClient.cs` are placeholders.** Never put a
   real Signal credential into the code.
-- **It depends on `libsignal-service-dotnet`**, a third party port. Pin changes to it deliberately,
-  it is the whole reason the client works.
+- **It depends on `libsignal-service-dotnet`**, a third party port (netstandard1.4, loads fine on
+  net10/net11). Pin changes to it deliberately, it is the whole reason the client works.
+- **`Newtonsoft.Json` is pinned to 13.0.4.** `libsignal-service-dotnet` pulls in a vulnerable 12.0.3
+  transitively (NU1903), the explicit reference overrides it. Do not drop that pin.
+- **`SignalClient.cs` was rewritten for the current `libsignal-service-dotnet` 2.14.0 API.** The old
+  example never compiled (it referenced a removed `TrustStore`, an undefined `MyTrustStoreImpl` and
+  Java only types like `File` and `GoogleCloudMessaging`). The sender is not exercised against a real
+  Signal server, so a behaviour change is verified by building, not by a live run.
 
 ## Releasing
 

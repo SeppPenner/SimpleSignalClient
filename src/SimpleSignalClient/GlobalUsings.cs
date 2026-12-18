@@ -10,6 +10,7 @@ global using System.Threading.Tasks;
 
 global using libsignal;
 global using libsignal.state;
+global using libsignal.state.impl;
 global using libsignal.util;
 global using libsignalservice;
 global using libsignalservice.configuration;

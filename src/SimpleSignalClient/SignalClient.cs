@@ -1,130 +1,115 @@
 ﻿namespace SimpleSignalClient;
 
 /// <summary>
-/// A client to send messages to Signal.
+/// A small wrapper around <c>libsignal-service-dotnet</c> to send text messages to Signal.
 /// </summary>
 public class SignalClient
 {
-    private readonly TrustStore trustStore = new MyTrustStoreImpl();
-    private readonly string userName = "+14151231234";
+    /// <summary>
+    /// The account phone number in E.164 format, for example <c>+14151231234</c>.
+    /// </summary>
+    private readonly string userName;
+
+    /// <summary>
+    /// The account password.
+    /// </summary>
     private readonly string password;
+
+    /// <summary>
+    /// The user agent sent to the Signal service.
+    /// </summary>
     private readonly string userAgent;
 
-    private IdentityKeyPair identityKey;
-    private List<PreKeyRecord> oneTimePreKeys;
-    private SignedPreKeyRecord signedPreKeyRecord;
+    /// <summary>
+    /// The device id, <c>1</c> for the primary device.
+    /// </summary>
+    private readonly int deviceId;
+
+    /// <summary>
+    /// The HTTP client used for the Signal service calls.
+    /// </summary>
+    private readonly HttpClient httpClient;
+
+    /// <summary>
+    /// The Signal protocol store that holds the identity and session state.
+    /// </summary>
+    private readonly SignalProtocolStore protocolStore;
+
+    /// <summary>
+    /// The Signal service configuration (service, CDN and contact discovery urls).
+    /// </summary>
+    private readonly SignalServiceConfiguration configuration;
 
     /// <summary>
     /// The Signal service urls.
     /// </summary>
-    private SignalServiceUrl[] signalServiceUrls = new SignalServiceUrl[] { new SignalServiceUrl("https://chat.signal.org") };
+    private readonly SignalServiceUrl[] signalServiceUrls = { new SignalServiceUrl("https://chat.signal.org") };
 
     /// <summary>
     /// The Signal CDN urls.
     /// </summary>
-    private SignalCdnUrl[] signalCdnUrls = new SignalCdnUrl[] { new SignalCdnUrl("https://cdn.signal.org") };
+    private readonly SignalCdnUrl[] signalCdnUrls = { new SignalCdnUrl("https://cdn.signal.org") };
 
     /// <summary>
     /// The Signal CDN 2 urls.
     /// </summary>
-    private SignalCdnUrl[] signalCdn2Urls = new SignalCdnUrl[] { new SignalCdnUrl("https://cdn2.signal.org") };
+    private readonly SignalCdnUrl[] signalCdn2Urls = { new SignalCdnUrl("https://cdn2.signal.org") };
 
     /// <summary>
     /// The Signal contact discovery urls.
     /// </summary>
-    private SignalContactDiscoveryUrl[] signalContactDiscoveryUrls = new SignalContactDiscoveryUrl[] { new SignalContactDiscoveryUrl("https://api.directory.signal.org") };
+    private readonly SignalContactDiscoveryUrl[] signalContactDiscoveryUrls = { new SignalContactDiscoveryUrl("https://api.directory.signal.org") };
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SignalClient"/> class.
     /// </summary>
-    /// <param name="userName">The user name.</param>
-    /// <param name="password">The password.</param>
-    /// <param name="userAgent">The user agent.</param>
+    /// <param name="userName">The account phone number in E.164 format.</param>
+    /// <param name="password">The account password.</param>
+    /// <param name="userAgent">The user agent sent to the Signal service.</param>
     public SignalClient(string userName, string password, string userAgent)
     {
         this.userName = userName;
         this.password = password;
         this.userAgent = userAgent;
+        this.deviceId = 1;
+        this.httpClient = new HttpClient();
+
+        var identityKeyPair = KeyHelper.generateIdentityKeyPair();
+        var registrationId = KeyHelper.generateRegistrationId(false);
+        this.protocolStore = new InMemorySignalProtocolStore(identityKeyPair, registrationId);
+
+        this.configuration = new SignalServiceConfiguration(
+            this.signalServiceUrls,
+            this.signalCdnUrls,
+            this.signalCdn2Urls,
+            this.signalContactDiscoveryUrls);
     }
 
     /// <summary>
-    /// Sends a message.
+    /// Sends a plain text message to the given recipient.
     /// </summary>
-    public async Task SendMessage()
+    /// <param name="recipientE164">The recipient phone number in E.164 format, for example <c>+14159998888</c>.</param>
+    /// <param name="message">The message body to send.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous send operation.</returns>
+    public async Task SendMessageAsync(string recipientE164, string message)
     {
-        // Todo: Abstract message sending here
-    }
+        var messageSender = new SignalServiceMessageSender(
+            this.configuration,
+            (Guid?)null,
+            this.userName,
+            this.password,
+            this.deviceId,
+            this.protocolStore,
+            this.userAgent,
+            this.httpClient,
+            false,
+            false,
+            null,
+            null,
+            null);
 
-    private void CreateKeys()
-    {
-        this.identityKey = KeyHelper.generateIdentityKeyPair();
-        this.oneTimePreKeys = KeyHelper.generatePreKeys(0, 100).ToList();
-        this.signedPreKeyRecord = KeyHelper.generateSignedPreKey(identityKey, signedPreKeyId);
-    }
-
-    private void Register()
-    {
-        SignalServiceAccountManager accountManager = new SignalServiceAccountManager(signalServerUrl, this.trustStore, this.userName, this.password, this.userAgent);
-        accountManager.RequestSmsVerificationCodeAsync();
-        accountManager.VerifyAccountWithCodeAsync(receivedSmsVerificationCode, generateRandomSignalingKey(), generateRandomInstallId(), false);
-        accountManager.SetGcmIdAsync(Optional.of(GoogleCloudMessaging.getInstance(this).register(REGISTRATION_ID)));
-        accountManager.SetPreKeysAsync(this.identityKey.getPublicKey(), this.signedPreKeyRecord, this.oneTimePreKeys);
-    }
-
-    /// toAddress: +14159998888
-    private void SendMessage(string message, string toAddress)
-    {
-        var configuration = new SignalServiceConfiguration(this.signalServiceUrls, this.signalCdnUrls, this.signalCdn2Urls, this.signalContactDiscoveryUrls);
-        SignalServiceMessageSender messageSender = new SignalServiceMessageSender(configuration, this.trustStore, this.userName, this.password, new MySignalProtocolStore(), this.userAgent, Optional.absent());
-
-        var signalMessage = new SignalServiceDataMessage(DateTimeOffset.Now.ToUnixTimeMilliseconds(), message);
-        messageSender.SendMessageAsync(new SignalServiceAddress(toAddress), signalMessage);
-    }
-
-    /// toAddress: +14159998888
-    /// attachmentPath: /path/to/my.attachment
-    private void SendMediaMessage(string message, string toAddress, string attachmentPath)
-    {
-        SignalServiceMessageSender messageSender = new SignalServiceMessageSender(signalServerUrl, this.trustStore, this.userName, this.password, new MySignalProtocolStore(), this.userAgent, Optional.absent());
-
-        File myAttachment = new File(attachmentPath);
-        FileInputStream attachmentStream = new FileInputStream(myAttachment);
-        SignalServiceAttachment attachment = SignalServiceAttachment.newStreamBuilder()
-                                                                        .withStream(attachmentStream)
-                                                                        .withContentType("image/png")
-                                                                        .withLength(myAttachment.length())
-                                                                        .build();
-
-        messageSender.sendMessage(new SignalServiceAddress(toAddress),
-                                SignalServiceDataMessage.newBuilder()
-                                                        .withBody(message)
-                                                        .withAttachment(attachment)
-                                                        .build());
-    }
-
-    private void ReceiveMessage()
-    {
-        SignalServiceMessageReceiver messageReceiver = new SignalServiceMessageReceiver(signalServerUrl, this.trustStore, this.userName, this.password, mySignalingKey, this.userAgent);
-        SignalServiceMessagePipe messagePipe = null;
-
-        try
-        {
-            messagePipe = messageReceiver.CreateMessagePipeAsync();
-
-            while (listeningForMessages)
-            {
-                SignalServiceEnvelope envelope = messagePipe.Read(timeout, timeoutTimeUnit);
-                SignalServiceCipher cipher = new SignalServiceCipher(new SignalServiceAddress(this.userName), new MySignalProtocolStore());
-                SignalServiceContent message = cipher.Decrypt(envelope);
-                Console.WriteLine("Received message: " + message.Message.Body);
-            }
-        }
-        finally
-        {
-            if (messagePipe != null)
-            {
-                messagePipe.Shutdown();
-            }
-        }
+        var dataMessage = new SignalServiceDataMessage(DateTimeOffset.Now.ToUnixTimeMilliseconds(), message);
+        var recipient = new SignalServiceAddress((Guid?)null, recipientE164);
+        await messageSender.SendMessageAsync(recipient, null, dataMessage, null);
     }
 }
